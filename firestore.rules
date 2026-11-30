@@ -1,0 +1,78 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // 1. User Profiles
+    match /profiles/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // 2. User Stats & Streak
+    match /user_stats/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // 3. User Lesson Progress
+    match /user_progress/{docId} {
+      allow read: if isAuthenticated() && (resource == null || resource.data.user_id == request.auth.uid);
+      allow write: if isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+    }
+
+    // 4. User Personal Dictionary
+    match /user_dictionary/{docId} {
+      allow read: if isAuthenticated() && (resource == null || resource.data.user_id == request.auth.uid);
+      allow write: if isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+    }
+
+    // 5. AI Tutor Conversations & Messages
+    match /tutor_conversations/{convoId} {
+      allow read, write: if isAuthenticated() && (resource == null || resource.data.user_id == request.auth.uid);
+    }
+
+    // 6. Read-Only Curriculum Collections (Public read, client write blocked)
+    match /lessons/{lessonId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /vocabulary/{vocabId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /sentence_patterns/{patternId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /grammar_concepts/{conceptId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /scenarios/{scenarioId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /achievements/{achId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /daily_missions/{missionId} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}
