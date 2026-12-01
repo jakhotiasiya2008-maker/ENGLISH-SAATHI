@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { translations } from "@/lib/i18n/translations";
 import { auth } from "@/lib/firebase/config";
 import { confirmPasswordReset, updatePassword } from "firebase/auth";
+import { mapFirebaseAuthError, reportAuthErrorToServer } from "@/lib/auth/firebase-errors";
 import { Sparkles, Lock, ArrowRight, ShieldCheck, AlertCircle } from "lucide-react";
 
 function ResetPasswordForm() {
@@ -82,8 +83,10 @@ function ResetPasswordForm() {
       setTimeout(() => {
         router.push("/auth/sign-in");
       }, 1500);
-    } catch (err: any) {
-      setErrorMsg(err?.message || t.somethingWentWrong);
+    } catch (err: unknown) {
+      const mapped = mapFirebaseAuthError(err, language);
+      reportAuthErrorToServer("reset-password", mapped.code);
+      setErrorMsg(mapped.message);
     } finally {
       setIsSubmitting(false);
     }

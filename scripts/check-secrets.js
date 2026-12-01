@@ -34,9 +34,23 @@ function scanDir(dir) {
       const content = fs.readFileSync(fullPath, 'utf8');
 
       // Check if client file imports server-only keys
-      if (fullPath.includes('src/components') || fullPath.includes('src/app') && !fullPath.includes('/api/')) {
-        if (content.includes('SUPABASE_SERVICE_ROLE_KEY') || content.includes('env.supabaseServiceKey')) {
-          console.error(`[SECURITY VIOLATION] Server-only key referenced in client file: ${fullPath}`);
+      if (
+        fullPath.includes('src' + path.sep + 'components') ||
+        (fullPath.includes('src' + path.sep + 'app') && !fullPath.includes(path.sep + 'api' + path.sep)) ||
+        fullPath.includes('src/components') ||
+        (fullPath.includes('src/app') && !fullPath.includes('/api/'))
+      ) {
+        if (
+          content.includes('process.env.FIREBASE_PRIVATE_KEY') ||
+          content.includes('process.env.FIREBASE_CLIENT_EMAIL') ||
+          content.includes('process.env.FIREBASE_SERVICE_ACCOUNT_JSON') ||
+          content.includes('process.env.GEMINI_API_KEY') ||
+          content.includes('env.firebaseAdmin') ||
+          content.includes('env.geminiApiKey') ||
+          content.includes('firebase-admin') ||
+          content.includes('@/lib/firebase/admin')
+        ) {
+          console.error(`[SECURITY VIOLATION] Server-only key or admin SDK referenced in client file: ${fullPath}`);
           violations++;
         }
       }

@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { translations } from "@/lib/i18n/translations";
 import { auth } from "@/lib/firebase/config";
 import { sendPasswordResetEmail } from "firebase/auth";
+import { mapFirebaseAuthError, reportAuthErrorToServer } from "@/lib/auth/firebase-errors";
 import { Sparkles, Mail, ArrowRight, ArrowLeft, ShieldCheck, AlertCircle } from "lucide-react";
 
 export default function ForgotPasswordPage() {
@@ -37,14 +38,10 @@ export default function ForgotPasswordPage() {
     try {
       await sendPasswordResetEmail(auth, email);
       setSuccessMsg(t.resetSent);
-    } catch (err: any) {
-      if (err.code === "auth/user-not-found") {
-        setErrorMsg(language === "marathi" ? "हा ईमेल सापडला नाही." : language === "hindi" ? "यह ईमेल नहीं मिला।" : "User with this email not found.");
-      } else if (err.code === "auth/invalid-email") {
-        setErrorMsg(t.invalidEmail);
-      } else {
-        setErrorMsg(err?.message || t.somethingWentWrong);
-      }
+    } catch (err: unknown) {
+      const mapped = mapFirebaseAuthError(err, language);
+      reportAuthErrorToServer("forgot-password", mapped.code);
+      setErrorMsg(mapped.message);
     } finally {
       setIsSubmitting(false);
     }

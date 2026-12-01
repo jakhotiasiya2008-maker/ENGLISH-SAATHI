@@ -21,9 +21,10 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
+  const sessionToken = request.cookies.get("saathi_session")?.value;
   const authUid = request.cookies.get("saathi_auth_uid")?.value;
   const isGuestMode = request.cookies.get("saathi_guest_mode")?.value === "true";
-  const isAuthenticated = Boolean(authUid);
+  const isAuthenticated = Boolean(sessionToken || authUid);
   const hasAccess = isAuthenticated || isGuestMode;
 
   const isAuthPage = pathname.startsWith("/auth");

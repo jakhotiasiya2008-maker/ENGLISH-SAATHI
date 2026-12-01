@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/auth-context";
 import { translations, Language } from "@/lib/i18n/translations";
+import { AppNotConfiguredNotice } from "@/components/common/app-not-configured";
 import {
   Sparkles,
   Mail,
@@ -21,7 +22,15 @@ import {
 
 export default function SignUpPage() {
   const router = useRouter();
-  const { language, setLanguage, signUpWithPassword, guestProgress, migrateGuestProgress } = useAuth();
+  const {
+    language,
+    setLanguage,
+    isConfigBroken,
+    configInvalidVars,
+    signUpWithPassword,
+    guestProgress,
+    migrateGuestProgress,
+  } = useAuth();
   const t = translations[language];
 
   const [name, setName] = useState("");
@@ -61,6 +70,10 @@ export default function SignUpPage() {
       router.push("/dashboard");
     }
   };
+
+  if (isConfigBroken) {
+    return <AppNotConfiguredNotice language={language} missingHint={configInvalidVars} />;
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-saathi-50 via-white to-saathi-100/40 flex flex-col justify-center py-8 px-4 sm:px-6 lg:px-8">

@@ -24,6 +24,7 @@ import {
 import { auth, db } from "@/lib/firebase/config";
 import { Language, translations } from "@/lib/i18n/translations";
 import { env } from "@/lib/env";
+import { mapFirebaseAuthError, reportAuthErrorToServer } from "@/lib/auth/firebase-errors";
 
 export interface UserProfile {
   id: string;
@@ -57,6 +58,8 @@ interface AuthContextType {
   stats: UserStats;
   isGuest: boolean;
   isLoading: boolean;
+  isConfigBroken: boolean;
+  configInvalidVars: string[];
   language: Language;
   setLanguage: (lang: Language) => void;
   guestProgress: GuestProgress | null;
@@ -101,8 +104,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
   const [isGuest, setIsGuest] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isConfigBroken, setIsConfigBroken] = useState<boolean>(false);
+  const [configInvalidVars, setConfigInvalidVars] = useState<string[]>([]);
   const [language, setLanguageState] = useState<Language>("marathi");
   const [guestProgress, setGuestProgress] = useState<GuestProgress | null>(null);
+
+  const syncServerSession = async (firebaseUser: FirebaseUser) => {
+    if (typeof window === "undefined") return;
+    document.cookie = `saathi_auth_uid=${firebaseUser.uid}; path=/; max-age=2592000; SameSite=Lax`;
+    document.cookie = "saathi_guest_mode=false; path=/; max-age=0";
+    localStorage.removeItem("saathi_guest_mode");
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      await fetch("/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+      });
+    } catch {
+      // Non-blocking fallback: client cookie is already set
+    }
+  };
 
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
@@ -222,20 +244,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     // 2. Check Firebase configuration
+    const isProd = process.env.NODE_ENV === "production";
     if (!auth || !env.isFirebaseConfigured) {
-      // If Firebase credentials are not supplied yet, run in guest mode
-      setIsGuest(true);
-      const gp = loadGuestProgress();
-      setGuestProgress(gp);
-      setStats({
-        total_xp: gp.total_xp,
-        current_streak: gp.current_streak,
-        highest_streak: gp.highest_streak,
-        lessons_completed: gp.completed_lessons.length,
-        words_learned: gp.saved_dictionary_words.length,
-      });
+      if (isProd) {
+        setIsConfigBroken(true);
+        setConfigInvalidVars(["NEXT_PUBLIC_FIREBASE_*"]);
+      } else {
+        // In local dev before credentials are supplied, allow guest mode
+        setIsGuest(true);
+        const gp = loadGuestProgress();
+        setGuestProgress(gp);
+        setStats({
+          total_xp: gp.total_xp,
+          current_streak: gp.current_streak,
+          highest_streak: gp.highest_streak,
+          lessons_completed: gp.completed_lessons.length,
+          words_learned: gp.saved_dictionary_words.length,
+        });
+      }
       setIsLoading(false);
       return;
+    }
+
+    if (isProd) {
+      void fetch("/api/health")
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.environment && data.environment.configured === false) {
+            setIsConfigBroken(true);
+            setConfigInvalidVars(Array.isArray(data.environment.invalidVars) ? data.environment.invalidVars : []);
+          }
+        })
+        .catch(() => {});
     }
 
     // 3. Listen to Firebase Auth state
@@ -243,11 +283,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(firebaseUser);
       if (firebaseUser) {
         setIsGuest(false);
-        if (typeof window !== "undefined") {
-          document.cookie = `saathi_auth_uid=${firebaseUser.uid}; path=/; max-age=2592000`;
-          document.cookie = "saathi_guest_mode=false; path=/; max-age=0";
-          localStorage.removeItem("saathi_guest_mode");
-        }
+        await syncServerSession(firebaseUser);
         await fetchProfileAndStats(firebaseUser.uid);
       } else {
         const isGuestStored =
@@ -276,22 +312,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithPassword = async (email: string, pass: string) => {
     if (!auth) {
-      return { error: translations[language].somethingWentWrong };
+      reportAuthErrorToServer("sign-in", "auth/invalid-api-key");
+      const mapped = mapFirebaseAuthError({ code: "auth/invalid-api-key" }, language);
+      return { error: mapped.message };
     }
     try {
       const cred = await signInWithEmailAndPassword(auth, email, pass);
       setUser(cred.user);
       setIsGuest(false);
+      await syncServerSession(cred.user);
       await fetchProfileAndStats(cred.user.uid);
       return { error: null };
-    } catch (err: any) {
-      let msg = translations[language].somethingWentWrong;
-      if (err.code === "auth/invalid-credential" || err.code === "auth/wrong-password") {
-        msg = translations[language].invalidCredentials;
-      } else if (err.code === "auth/invalid-email") {
-        msg = translations[language].invalidEmail;
-      }
-      return { error: msg };
+    } catch (err: unknown) {
+      const mapped = mapFirebaseAuthError(err, language);
+      reportAuthErrorToServer("sign-in", mapped.code);
+      return { error: mapped.message };
     }
   };
 
@@ -302,7 +337,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     lang: Language
   ) => {
     if (!auth || !db) {
-      return { error: translations[language].somethingWentWrong };
+      reportAuthErrorToServer("sign-up", "auth/invalid-api-key");
+      const mapped = mapFirebaseAuthError({ code: "auth/invalid-api-key" }, language);
+      return { error: mapped.message };
     }
     try {
       const cred = await createUserWithEmailAndPassword(auth, email, pass);
@@ -334,23 +371,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setUser(cred.user);
       setIsGuest(false);
+      await syncServerSession(cred.user);
       await fetchProfileAndStats(cred.user.uid);
 
       return { error: null, user: cred.user };
-    } catch (err: any) {
-      let msg = err.message || translations[language].somethingWentWrong;
-      if (err.code === "auth/email-already-in-use") {
-        msg = language === "marathi" ? "हा ईमेल पत्ता आधीच वापरला आहे." : "Email is already registered.";
-      } else if (err.code === "auth/weak-password") {
-        msg = translations[language].weakPassword;
-      }
-      return { error: msg };
+    } catch (err: unknown) {
+      const mapped = mapFirebaseAuthError(err, language);
+      reportAuthErrorToServer("sign-up", mapped.code);
+      return { error: mapped.message };
     }
   };
 
   const signInWithMagicLink = async (email: string) => {
     if (!auth) {
-      return { error: translations[language].somethingWentWrong };
+      reportAuthErrorToServer("magic-link", "auth/invalid-api-key");
+      const mapped = mapFirebaseAuthError({ code: "auth/invalid-api-key" }, language);
+      return { error: mapped.message };
     }
     try {
       const actionCodeSettings = {
@@ -362,14 +398,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         window.localStorage.setItem("emailForSignIn", email);
       }
       return { error: null };
-    } catch (err: any) {
-      return { error: err.message || translations[language].somethingWentWrong };
+    } catch (err: unknown) {
+      const mapped = mapFirebaseAuthError(err, language);
+      reportAuthErrorToServer("magic-link", mapped.code);
+      return { error: mapped.message };
     }
   };
 
   const signInWithGoogle = async () => {
     if (!auth || !db) {
-      return { error: "Firebase authentication is not configured yet." };
+      reportAuthErrorToServer("google", "auth/invalid-api-key");
+      const mapped = mapFirebaseAuthError({ code: "auth/invalid-api-key" }, language);
+      return { error: mapped.message };
     }
     try {
       const provider = new GoogleAuthProvider();
@@ -405,11 +445,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setUser(cred.user);
       setIsGuest(false);
+      await syncServerSession(cred.user);
       await fetchProfileAndStats(cred.user.uid);
 
       return { error: null };
-    } catch (err: any) {
-      return { error: err.message || translations[language].somethingWentWrong };
+    } catch (err: unknown) {
+      const mapped = mapFirebaseAuthError(err, language);
+      reportAuthErrorToServer("google", mapped.code);
+      return { error: mapped.message };
     }
   };
 
@@ -424,6 +467,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       document.cookie = "saathi_auth_uid=; path=/; max-age=0";
       document.cookie = "saathi_guest_mode=false; path=/; max-age=0";
       localStorage.removeItem("saathi_guest_mode");
+      try {
+        await fetch("/api/auth/session", { method: "DELETE" });
+      } catch {
+        // Ignore network errors on sign-out cleanup
+      }
     }
   };
 
@@ -516,6 +564,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         stats,
         isGuest,
         isLoading,
+        isConfigBroken,
+        configInvalidVars,
         language,
         setLanguage,
         guestProgress,

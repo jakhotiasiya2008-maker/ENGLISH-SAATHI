@@ -23,21 +23,24 @@ export async function POST(req: NextRequest) {
 
     const { amount, reason, idempotencyKey } = parse.data;
 
-    // Check user authentication via Authorization Bearer token or cookie
+    // Check user authentication via Authorization Bearer token or verified session cookie
     let uid: string | null = null;
     const authHeader = req.headers.get("authorization");
+    const sessionToken = req.cookies.get("saathi_session")?.value;
+    const candidateToken = authHeader?.startsWith("Bearer ")
+      ? authHeader.split("Bearer ")[1]
+      : sessionToken;
 
-    if (authHeader?.startsWith("Bearer ") && adminAuth) {
-      const idToken = authHeader.split("Bearer ")[1];
+    if (candidateToken && adminAuth) {
       try {
-        const decoded = await adminAuth.verifyIdToken(idToken);
+        const decoded = await adminAuth.verifyIdToken(candidateToken);
         uid = decoded.uid;
       } catch {
         // Token invalid or expired
       }
     }
 
-    if (!uid) {
+    if (!uid && !adminAuth) {
       uid = req.cookies.get("saathi_auth_uid")?.value || null;
     }
 

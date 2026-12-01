@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth/auth-context";
 import { translations, Language } from "@/lib/i18n/translations";
+import { AppNotConfiguredNotice } from "@/components/common/app-not-configured";
 import { 
   Sparkles, 
   Mail, 
@@ -23,7 +24,16 @@ function SignInContent() {
   const searchParams = useSearchParams();
   const redirectPath = searchParams.get("redirect") || "/dashboard";
 
-  const { language, setLanguage, signInWithPassword, signInWithMagicLink, signInWithGoogle, enterGuestMode } = useAuth();
+  const {
+    language,
+    setLanguage,
+    isConfigBroken,
+    configInvalidVars,
+    signInWithPassword,
+    signInWithMagicLink,
+    signInWithGoogle,
+    enterGuestMode,
+  } = useAuth();
   const t = translations[language];
 
   const [authMethod, setAuthMethod] = useState<"password" | "magic">("password");
@@ -83,6 +93,8 @@ function SignInContent() {
     setIsSubmitting(false);
     if (res.error) {
       setErrorMsg(res.error);
+    } else {
+      router.push(redirectPath);
     }
   };
 
@@ -90,6 +102,10 @@ function SignInContent() {
     enterGuestMode();
     router.push(redirectPath);
   };
+
+  if (isConfigBroken) {
+    return <AppNotConfiguredNotice language={language} missingHint={configInvalidVars} />;
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-saathi-50 via-white to-saathi-100/40 flex flex-col justify-center py-8 px-4 sm:px-6 lg:px-8">
