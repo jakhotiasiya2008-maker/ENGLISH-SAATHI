@@ -33,12 +33,13 @@ const securityHeaders = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-eval' 'unsafe-inline'", // unsafe-eval needed for Next dev / React runtime
+      "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://apis.google.com https://www.gstatic.com", // unsafe-eval needed for Next dev / React runtime
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' blob: data: https://*.supabase.co https://lh3.googleusercontent.com",
+      "img-src 'self' blob: data: https://*.googleusercontent.com https://firebasestorage.googleapis.com https://*.firebasestorage.app",
       "font-src 'self' data:",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://generativelanguage.googleapis.com",
-      "media-src 'self' blob: data: https://*.supabase.co",
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://*.firebasestorage.app",
+      "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
+      "media-src 'self' blob: data: https://firebasestorage.googleapis.com https://*.firebasestorage.app",
       "frame-ancestors 'none'",
     ].join("; "),
   },
